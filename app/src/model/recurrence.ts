@@ -102,13 +102,19 @@ const parseTime = (s: string) => {
   return h * 60 + (m || 0);
 };
 
+/** Stable id of one occurrence: the series id, the day and, for hourly series, the start time. */
+export const occurrenceId = (seriesId: string, dateKey: string, startMin: number | null): string =>
+  `${seriesId}@${dateKey}${startMin === null ? '' : `T${String(startMin).padStart(4, '0')}`}`;
+
 /** Builds one occurrence of `series` for `dateKey`. `startMin` only for hourly series. */
 export function makeOccurrence(series: Task, dateKey: string, startMin: number | null, now: Date): Task {
   const midnight = parseDateKey(dateKey).getTime();
   const hourly = series.repeat?.kind === 'every' && series.repeat.unit === 'hour';
   return createTask({
     ...series,
-    id: newId(),
+    // Same id on every device, so two devices that both create today's
+    // occurrence end up with one task once they sync.
+    id: occurrenceId(series.id, dateKey, startMin),
     repeat: null,
     seriesId: series.id,
     plannedDate: dateKey,

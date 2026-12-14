@@ -42,6 +42,15 @@ src/schedule/time.ts     Time formatting helpers
 src/hooks/               useSecondTicker for live timers
 src/store/TaskStore.tsx  Task state, saved on device with AsyncStorage, sample day
 src/theme/               Palettes and theme provider
+src/sync/                Accounts and sync (Supabase):
+  config.ts              Project URL and publishable key (safe to ship; override with EXPO_PUBLIC_SUPABASE_URL/_KEY)
+  supabase.ts            The Supabase client, session kept in AsyncStorage
+  AuthProvider.tsx       Email + password sign-in, sign-up, password reset
+  merge.ts               Change stamps, delete markers, newest-change-wins merge (unit tested)
+  SyncProvider.tsx       Sync rounds, first-time move of device tasks, sign-out
+  SyncStatusCard.tsx     Account status card and the "your account already has tasks" choice
+src/app/account.tsx      Account screen (sign in / create account / forgot password, sync status)
+../supabase/migrations/  Database tables and security rules
 ```
 
 ## How Today works
@@ -70,7 +79,22 @@ to the task (`startedAt`, `completedAt`, `notBefore`, `postponeCount`).
   (5 minutes by default, or the task's own reminder). Tapping one opens the focus
   card. On the web the browser shows them, but only while the page is open.
 
+## Accounts and sync
+
+- Sign in from Settings > Account. Email and password for now; Apple and Google sign-in come later (they need App Store and Google Cloud setup).
+- The app always works from the copy on the device, so it works offline. While signed in it sends changes about 1.5 s after each edit, every minute, when the app comes back to the foreground or the browser is back online, and right away when another device changes something (Supabase Realtime).
+- Each task is one row in `tasks` with the whole task as JSON. Conflicts: the newest change to a task wins, judged by the device's clock. Deletes are kept as `deleted = true` rows so other devices hear about them.
+- First sign-in on a device: if the account is empty, the device's tasks move into it. If both have tasks, the person picks "Use my account's tasks" or "Add this device's tasks to my account".
+- Signing out sends what it can, then clears tasks from the device (they stay in the account). Settings (day and work hours, notifications) sync too; the theme stays per device.
+- A repeating task's daily copy now has a fixed id (`<series id>@<day>`), so two devices that both create today's copy end up with one.
+- The database setup is `supabase/migrations/20261214150000_accounts_and_sync.sql` at the repository root. Paste it into the Supabase SQL editor and run it once (running it again is harmless). It was tested against a local Postgres 16 with Supabase's `auth` schema stubbed, not against the live project.
+- `task_members` exists for sharing tasks with co-responsibles later: a member can already read a task they are on. Nothing in the app uses it yet.
+
 ## Guesses to confirm
+
+- Sync: newest change wins per whole task (not per field), using device clocks. Two people editing different fields of the same task at the same time would lose one edit; fine for one person on several devices.
+- Sign-up keeps Supabase's default "Confirm email" step. For quicker testing it can be turned off in Supabase under Authentication > Sign In / Providers > Email.
+- Signing out clears the device's tasks rather than keeping a signed-out copy.
 
 - App name "Focusday".
 - Importance has four levels: Low, Medium, High, Critical.
@@ -95,10 +119,10 @@ to the task (`startedAt`, `completedAt`, `notBefore`, `postponeCount`).
 - A fixed item whose time passed without being started shows as "Missed" and can be marked done (or, if not a meeting, given a new slot).
 - "Move to tomorrow" for tasks that don't fit changes their planned date to tomorrow (a repeating task's copy is skipped instead).
 - The sample day puts the meeting about 45 minutes from now and "Coffee with Sam" about 3 hours from now, so the flow can be tried at any time of day.
-- Tasks are stored only on the device for now. No accounts or sync yet (needs a backend account, see below). Settings has a backup export and import to move data by hand.
+- Tasks live on the device and, once signed in, sync to the account (see "Accounts and sync"). The backup export and import in Settings still works as an extra copy.
 
 ## Not built yet
 
-- Account and cloud sync across devices (in the spec's MVP). Needs a backend; the spec's guess is Supabase, which needs an account of Idris's.
+- Sign in with Apple and Google; sharing tasks with other accounts (the table is ready).
 - Subscription and the free tier's limits (needs App Store, Play and Stripe accounts).
 - Place-based reminders, AI, integrations, shared meetings (later phases).

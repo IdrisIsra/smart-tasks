@@ -167,6 +167,11 @@ export interface Task {
    * planned; the app creates one occurrence per due day (src/model/recurrence.ts).
    */
   seriesId?: string | null;
+  /**
+   * When this task last changed on any device (ISO). Set by the task store on
+   * every change and used by sync: the newest change wins.
+   */
+  updatedAt?: string;
 }
 
 /** A task that holds a repeat rule and spawns daily occurrences. */
@@ -177,7 +182,10 @@ export const occupiedMin = (t: Task) => t.durationMin + (t.extendedMin ?? 0) + (
 
 let counter = 0;
 export const newId = (): string =>
-  `${Date.now().toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  `${Date.now().toString(36)}${(counter++).toString(36)}${randomPart()}${randomPart()}`;
+
+/** Ids are shared across all accounts once synced, so they carry 16 random characters. */
+const randomPart = () => Math.random().toString(36).slice(2, 10).padEnd(8, '0');
 
 export const toDateKey = (d: Date): string => {
   const y = d.getFullYear();

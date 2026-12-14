@@ -5,6 +5,8 @@ import { NotificationBridge } from '../notify/NotificationBridge';
 import { DayPlanProvider } from '../schedule/DayPlanProvider';
 import { SettingsProvider } from '../store/SettingsStore';
 import { TaskStoreProvider } from '../store/TaskStore';
+import { AuthProvider } from '../sync/AuthProvider';
+import { SyncProvider } from '../sync/SyncProvider';
 import { AppThemeProvider, useAppTheme } from '../theme/ThemeProvider';
 
 function Navigator() {
@@ -29,6 +31,7 @@ function Navigator() {
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="task/[id]" options={{ presentation: 'modal', title: 'Task' }} />
         <Stack.Screen name="focus/[id]" options={{ presentation: 'modal', title: 'Focus' }} />
+        <Stack.Screen name="account" options={{ presentation: 'modal', title: 'Account' }} />
       </Stack>
     </ThemeProvider>
   );
@@ -37,13 +40,17 @@ function Navigator() {
 export default function RootLayout() {
   return (
     <AppThemeProvider>
-      <SettingsProvider>
-        <TaskStoreProvider>
-          <DayPlanProvider>
-            <Navigator />
-          </DayPlanProvider>
-        </TaskStoreProvider>
-      </SettingsProvider>
+      <AuthProvider>
+        <SettingsProvider>
+          <TaskStoreProvider>
+            <SyncProvider>
+              <DayPlanProvider>
+                <Navigator />
+              </DayPlanProvider>
+            </SyncProvider>
+          </TaskStoreProvider>
+        </SettingsProvider>
+      </AuthProvider>
     </AppThemeProvider>
   );
 }

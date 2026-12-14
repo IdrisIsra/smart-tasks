@@ -6,6 +6,7 @@
  * and a heads-up 5 minutes before (the spec's default reminder).
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { nextStamp } from '../sync/merge';
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
 export interface Settings {
@@ -18,6 +19,8 @@ export interface Settings {
   notifyAtStart: boolean;
   /** Heads-up before each task, in minutes. 0 = off. A task's own reminder overrides it. */
   headsUpMin: number;
+  /** When these settings last changed on any device (ISO), for sync. */
+  updatedAt?: string;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -33,6 +36,8 @@ interface SettingsValue {
   loaded: boolean;
   settings: Settings;
   update: (patch: Partial<Settings>) => void;
+  /** Settings from the account. Kept only if they changed later than this device's. */
+  applyRemote: (settings: Settings, updatedAt: string) => void;
 }
 
 const STORAGE_KEY = 'focusday.settings.v1';
@@ -65,7 +70,14 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       settings: state.settings,
       update: (patch) =>
         setState((s) => {
-          const settings = normalizeSettings({ ...s.settings, ...patch });
+          const settings = normalizeSettings({ ...s.settings, ...patch, updatedAt: nextStamp(new Date(), s.settings.updatedAt) });
+          AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(settings)).catch(() => {});
+          return { ...s, settings };
+        }),
+      applyRemote: (remote, updatedAt) =>
+        setState((s) => {
+          if (s.settings.updatedAt && Date.parse(s.settings.updatedAt) >= Date.parse(updatedAt)) return s;
+          const settings = normalizeSettings({ ...DEFAULT_SETTINGS, ...remote, updatedAt });
           AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(settings)).catch(() => {});
           return { ...s, settings };
         }),

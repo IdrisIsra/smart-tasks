@@ -4,9 +4,17 @@ import { useDateKey } from '../hooks/useDateKey';
 import { syncFromSeries } from '../model/recurrence';
 import { rollover } from '../model/rollover';
 import { createTask, isSeries, Task, toDateKey } from '../model/task';
+import { applyRemoteRows, stampChanges, type RemoteTaskRow, type Tombstones } from '../sync/merge';
 import { useSettings } from './SettingsStore';
 
 type Action =
+  /** Data read from storage or handed over by sync: taken as is, nothing is stamped. */
+  | { type: 'hydrate'; tasks: Task[]; tombstones: Tombstones }
+  /** Rows from the server: newest change wins. */
+  | { type: 'applyRemote'; rows: RemoteTaskRow[] }
+  /** The server has these deletes now. */
+  | { type: 'clearTombstones'; entries: { id: string; at: string }[] }
+  /** Replace all tasks as a local change (rollover, reset, import): stamped and synced. */
   | { type: 'load'; tasks: Task[] }
   | { type: 'upsert'; task: Task }
   | { type: 'remove'; id: string }
@@ -16,12 +24,43 @@ type Action =
 interface State {
   loaded: boolean;
   tasks: Task[];
+  /** Deleted task ids and when, kept until the server knows. */
+  tombstones: Tombstones;
 }
 
+/**
+ * Wraps the task reducer so every local change is stamped for sync: changed
+ * tasks get a new `updatedAt`, removed ones leave a tombstone.
+ */
 function reducer(state: State, action: Action): State {
   switch (action.type) {
+    case 'hydrate':
+      return { loaded: true, tasks: action.tasks, tombstones: action.tombstones };
+    case 'applyRemote': {
+      const r = applyRemoteRows(state.tasks, state.tombstones, action.rows);
+      return r.applied.length ? { ...state, tasks: r.tasks, tombstones: r.tombstones } : state;
+    }
+    case 'clearTombstones': {
+      const tombstones = { ...state.tombstones };
+      let changed = false;
+      for (const e of action.entries)
+        if (tombstones[e.id] === e.at) {
+          delete tombstones[e.id];
+          changed = true;
+        }
+      return changed ? { ...state, tombstones } : state;
+    }
+  }
+  const next = localReducer(state, action);
+  if (next === state) return state;
+  const stamped = stampChanges(state.tasks, next.tasks, state.tombstones, new Date());
+  return { ...next, loaded: true, tasks: stamped.tasks, tombstones: stamped.tombstones };
+}
+
+function localReducer(state: State, action: Exclude<Action, { type: 'hydrate' | 'applyRemote' | 'clearTombstones' }>): State {
+  switch (action.type) {
     case 'load':
-      return { loaded: true, tasks: action.tasks };
+      return { ...state, loaded: true, tasks: action.tasks };
     case 'upsert': {
       const task = action.task;
       const exists = state.tasks.some((t) => t.id === task.id);
@@ -60,7 +99,7 @@ function reducer(state: State, action: Action): State {
       return {
         ...state,
         tasks: state.tasks.map((t) =>
-          t.id === action.id
+          t.id === action.id && t.status !== action.status
             ? {
                 ...t,
                 status: action.status,
@@ -75,7 +114,13 @@ function reducer(state: State, action: Action): State {
       const byId = new Map(action.patches.map((p) => [p.id, p.patch]));
       return {
         ...state,
-        tasks: state.tasks.map((t) => (byId.has(t.id) ? { ...t, ...byId.get(t.id) } : t)),
+        tasks: state.tasks.map((t) => {
+          const patch = byId.get(t.id);
+          if (!patch) return t;
+          // Skip patches that change nothing, so they don't count as edits for sync.
+          const same = Object.entries(patch).every(([k, v]) => (t as unknown as Record<string, unknown>)[k] === v);
+          return same ? t : { ...t, ...patch };
+        }),
       };
     }
   }
@@ -95,25 +140,34 @@ interface TaskStoreValue {
   /** What the last start-of-day housekeeping did today, for the notice on Today. */
   lastRollover: { dateKey: string; carried: number; created: number; skipped: number } | null;
   dismissRollover: () => void;
+
+  // For sync (src/sync/SyncProvider.tsx).
+  tombstones: Tombstones;
+  applyRemote: (rows: RemoteTaskRow[]) => void;
+  clearTombstones: (entries: { id: string; at: string }[]) => void;
+  /** Set tasks without counting it as an edit (signing out, using the account's tasks). */
+  hydrate: (tasks: Task[]) => void;
 }
 
 const STORAGE_KEY = 'focusday.tasks.v1';
+const TOMBSTONES_KEY = 'focusday.tombstones.v1';
 const Ctx = createContext<TaskStoreValue | null>(null);
 
 export function TaskStoreProvider({ children }: { children: React.ReactNode }) {
-  const [state, dispatch] = useReducer(reducer, { loaded: false, tasks: [] });
+  const [state, dispatch] = useReducer(reducer, { loaded: false, tasks: [], tombstones: {} });
   const skipFirstSave = useRef(true);
   const { settings, loaded: settingsLoaded } = useSettings();
   const dateKey = useDateKey();
   const [lastRollover, setLastRollover] = useState<TaskStoreValue['lastRollover']>(null);
 
   useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY)
-      .then((raw) => {
+    AsyncStorage.multiGet([STORAGE_KEY, TOMBSTONES_KEY])
+      .then(([[, raw], [, rawTombs]]) => {
         const tasks = raw ? (JSON.parse(raw) as Task[]) : sampleTasks();
-        dispatch({ type: 'load', tasks });
+        const tombstones = rawTombs ? (JSON.parse(rawTombs) as Tombstones) : {};
+        dispatch({ type: 'hydrate', tasks, tombstones });
       })
-      .catch(() => dispatch({ type: 'load', tasks: sampleTasks() }));
+      .catch(() => dispatch({ type: 'hydrate', tasks: sampleTasks(), tombstones: {} }));
   }, []);
 
   useEffect(() => {
@@ -122,7 +176,10 @@ export function TaskStoreProvider({ children }: { children: React.ReactNode }) {
       skipFirstSave.current = false;
       return;
     }
-    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state.tasks));
+    AsyncStorage.multiSet([
+      [STORAGE_KEY, JSON.stringify(state.tasks)],
+      [TOMBSTONES_KEY, JSON.stringify(state.tombstones)],
+    ]).catch(() => {});
   }, [state]);
 
   // Start-of-day housekeeping: carry-over and repeating tasks. Idempotent, so it
@@ -157,6 +214,10 @@ export function TaskStoreProvider({ children }: { children: React.ReactNode }) {
       replaceAll: (tasks) => dispatch({ type: 'load', tasks }),
       lastRollover: lastRollover?.dateKey === dateKey ? lastRollover : null,
       dismissRollover: () => setLastRollover(null),
+      tombstones: state.tombstones,
+      applyRemote: (rows) => dispatch({ type: 'applyRemote', rows }),
+      clearTombstones: (entries) => dispatch({ type: 'clearTombstones', entries }),
+      hydrate: (tasks) => dispatch({ type: 'hydrate', tasks, tombstones: {} }),
     }),
     [state, lastRollover, dateKey],
   );

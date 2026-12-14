@@ -170,11 +170,13 @@ export function Button({
   onPress,
   variant = 'primary',
   icon,
+  disabled,
 }: {
   label: string;
   onPress: () => void;
   variant?: 'primary' | 'ghost' | 'danger';
   icon?: keyof typeof Ionicons.glyphMap;
+  disabled?: boolean;
 }) {
   const { colors } = useAppTheme();
   const bg = variant === 'primary' ? colors.primary : 'transparent';
@@ -182,10 +184,12 @@ export function Button({
   return (
     <Pressable
       onPress={onPress}
+      disabled={disabled}
       accessibilityRole="button"
+      accessibilityState={{ disabled: !!disabled }}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: bg, borderColor: variant === 'primary' ? bg : colors.border, opacity: pressed ? 0.7 : 1 },
+        { backgroundColor: bg, borderColor: variant === 'primary' ? bg : colors.border, opacity: disabled ? 0.5 : pressed ? 0.7 : 1 },
       ]}
     >
       {icon ? <Ionicons name={icon} size={18} color={fg} /> : null}

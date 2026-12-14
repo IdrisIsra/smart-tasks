@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Platform, Share, View } from 'react-native';
 import { Button, Card, Chip, ChipRow, Input, Screen, SectionTitle, Stepper, T, ToggleRow } from '../../components/ui';
@@ -6,6 +7,9 @@ import { formatMin } from '../../schedule/time';
 import { fromBackup, toBackup } from '../../store/backup';
 import { useSettings } from '../../store/SettingsStore';
 import { useTasks } from '../../store/TaskStore';
+import { useAuth } from '../../sync/AuthProvider';
+import { syncLine } from '../../sync/SyncStatusCard';
+import { useSync } from '../../sync/SyncProvider';
 import { ThemePreference, useAppTheme } from '../../theme/ThemeProvider';
 
 const OPTIONS: { id: ThemePreference; label: string; icon: 'phone-portrait-outline' | 'sunny-outline' | 'moon-outline' }[] = [
@@ -24,6 +28,8 @@ export default function SettingsScreen() {
   const [importState, setImportState] = useState<{ tone: 'ok' | 'error' | 'confirm'; text: string } | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
   const { colors } = useAppTheme();
+  const { user } = useAuth();
+  const sync = useSync();
 
   useEffect(() => {
     getPermission().then(setPerm);
@@ -47,7 +53,7 @@ export default function SettingsScreen() {
     try {
       const list = fromBackup(importText);
       if (importState?.tone !== 'confirm') {
-        setImportState({ tone: 'confirm', text: `Found ${list.length} tasks. This replaces the ${tasks.length} on this device. Tap Import again to go ahead.` });
+        setImportState({ tone: 'confirm', text: `Found ${list.length} tasks. This replaces the ${tasks.length} on this device${user ? " and in your account" : ""}. Tap Import again to go ahead.` });
         return;
       }
       replaceAll(list);
@@ -67,6 +73,26 @@ export default function SettingsScreen() {
 
   return (
     <Screen>
+      <SectionTitle>Account</SectionTitle>
+      <Card>
+        {user ? (
+          <>
+            <T weight="600">{user.email}</T>
+            <T muted size={13} style={{ marginTop: 4, marginBottom: 10, color: sync.choice ? colors.warning : undefined }}>
+              {sync.choice ? 'Your account already has tasks. Open Account to choose what to keep.' : syncLine(sync.status, sync.lastSyncedAt, sync.pending)}
+            </T>
+            <Button label="Account and sync" variant="ghost" icon="person-circle-outline" onPress={() => router.push('/account')} />
+          </>
+        ) : (
+          <>
+            <T muted size={13} style={{ marginBottom: 10 }}>
+              Sign in to sync your tasks between your phone and the web, and to keep them safe if you lose a device.
+            </T>
+            <Button label="Sign in or create account" icon="log-in-outline" onPress={() => router.push('/account')} />
+          </>
+        )}
+      </Card>
+
       <SectionTitle>Appearance</SectionTitle>
       <Card>
         <T style={{ marginBottom: 10 }}>Theme</T>
@@ -120,8 +146,8 @@ export default function SettingsScreen() {
       <SectionTitle>Backup</SectionTitle>
       <Card>
         <T muted size={13} style={{ marginBottom: 10 }}>
-          {tasks.length} tasks stored on this device. Until accounts and sync arrive, export a backup to keep it safe or to
-          move it to another device.
+          {tasks.length} tasks on this device.{' '}
+          {user ? 'They sync to your account; a backup file is an extra copy.' : 'Sign in to sync them, or export a backup to keep a copy.'}
         </T>
         <Button label="Export backup" variant="ghost" icon="download-outline" onPress={exportData} />
         <View style={{ height: 12 }} />
@@ -146,7 +172,7 @@ export default function SettingsScreen() {
       <SectionTitle>Coming later</SectionTitle>
       <Card>
         <T muted>
-          Account and sync across devices, Google Calendar, Trello, Asana and Apple Reminders, and your subscription will
+          Google Calendar, Trello, Asana and Apple Reminders, sign in with Apple and Google, and your subscription will
           live here.
         </T>
       </Card>
