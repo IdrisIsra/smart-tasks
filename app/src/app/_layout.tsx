@@ -27,7 +27,20 @@ function Navigator() {
     <ThemeProvider value={navTheme}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <NotificationBridge />
-      <Stack>
+      {/*
+        On iOS 26 the native header defaults to a see-through Liquid Glass bar that
+        content slides under, which clipped the top of every sheet. A solid header
+        (same colour as the tab headers) makes the system lay content out below it
+        on every platform, notch or not.
+      */}
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: colors.surface },
+          headerTintColor: colors.text,
+          headerShadowVisible: false,
+          contentStyle: { backgroundColor: colors.background },
+        }}
+      >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="task/[id]" options={{ presentation: 'modal', title: 'Task' }} />
         <Stack.Screen name="focus/[id]" options={{ presentation: 'modal', title: 'Focus' }} />

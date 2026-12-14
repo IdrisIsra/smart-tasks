@@ -77,12 +77,7 @@ export interface DayPlan {
   bumpForDeadline: (taskId: string) => string | null;
   /** Throw away the current order and plan again by priority. */
   replan: () => void;
-  /** Focus prompts already shown (see promptKey), so each one opens by itself only once. */
-  prompted: React.MutableRefObject<Set<string>>;
 }
-
-/** A task is prompted again after each postpone. */
-export const promptKey = (i: DayItem) => `${i.taskId}#${i.task.postponeCount ?? 0}`;
 
 export type ActionResult = { ok: true; message?: string } | { ok: false; message: string };
 
@@ -115,7 +110,6 @@ export function DayPlanProvider({ children }: { children: React.ReactNode }) {
   const [planLoaded, setPlanLoaded] = useState(false);
   const [replanNonce, setReplanNonce] = useState(0);
   const prevPlan = useRef<{ dateKey: string; plan: Plan } | null>(null);
-  const prompted = useRef(new Set<string>());
 
   // The engine works in whole minutes, so a 15 second refresh is plenty.
   useEffect(() => {
@@ -350,7 +344,6 @@ export function DayPlanProvider({ children }: { children: React.ReactNode }) {
         prevPlan.current = null;
         setReplanNonce((n) => n + 1);
       },
-      prompted,
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [items, computed, byId, store, planLoaded, day, nowMin, run]);

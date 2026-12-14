@@ -1,10 +1,10 @@
-import { router, useIsFocused } from 'expo-router';
+import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { CardBadge, TaskCard } from '../../components/TaskCard';
 import { Button, Card, Screen, SectionTitle, T } from '../../components/ui';
 import type { Warning } from '../../engine';
-import { DayItem, promptKey, useDayPlan } from '../../schedule/DayPlanProvider';
+import { DayItem, useDayPlan } from '../../schedule/DayPlanProvider';
 import { formatClock, formatDuration, formatMin } from '../../schedule/time';
 import { timerLeftSec } from '../../schedule/timer';
 import { useTasks } from '../../store/TaskStore';
@@ -15,17 +15,7 @@ export default function TodayScreen() {
   const plan = useDayPlan();
   const store = useTasks();
   const { colors } = useAppTheme();
-  const focused = useIsFocused();
   const [flash, setFlash] = useState<string | null>(null);
-
-  // Focus flow: when a task's time comes, open its overview once and ask if the person is ready.
-  useEffect(() => {
-    if (!focused || !plan.ready || plan.running || !plan.due) return;
-    const key = promptKey(plan.due);
-    if (plan.prompted.current.has(key)) return;
-    plan.prompted.current.add(key);
-    router.push(`/focus/${plan.due.taskId}`);
-  }, [focused, plan.ready, plan.running, plan.due, plan.prompted]);
 
   useEffect(() => {
     if (!flash) return;

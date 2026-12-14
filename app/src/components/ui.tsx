@@ -21,7 +21,13 @@ export function Screen({ children, scroll = true }: { children: React.ReactNode;
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {scroll ? (
-        <ScrollView contentContainerStyle={{ paddingBottom: 48 }} keyboardShouldPersistTaps="handled">
+        <ScrollView
+          contentContainerStyle={{ paddingBottom: 48 }}
+          keyboardShouldPersistTaps="handled"
+          // iOS: keep content clear of any bar that overlaps this view (a see-through
+          // header, the home indicator). It adds nothing where nothing overlaps.
+          contentInsetAdjustmentBehavior="automatic"
+        >
           {inner}
         </ScrollView>
       ) : (
