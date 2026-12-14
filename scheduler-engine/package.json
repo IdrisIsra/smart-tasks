@@ -1,0 +1,20 @@
+{
+  "name": "@smart-tasks/scheduler-engine",
+  "version": "0.1.0",
+  "description": "",
+  "main": "src/index.ts",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.7"
+  },
+  "type": "module",
+  "private": true
+}

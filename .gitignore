@@ -1,0 +1,9 @@
+node_modules/
+dist/
+web-build/
+.expo/
+coverage/
+*.tsbuildinfo
+.env
+.env*.local
+.DS_Store
