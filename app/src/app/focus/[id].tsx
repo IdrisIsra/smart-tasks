@@ -4,10 +4,11 @@ import React, { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Button, Card, Screen, SectionTitle, T } from '../../components/ui';
 import { useSecondTicker } from '../../hooks/useSecondTicker';
-import { categoryInfo, IMPORTANCE_LABELS, Task } from '../../model/task';
+import { categoryInfo, IMPORTANCE_LABELS, occupiedMin, Task } from '../../model/task';
 import { tagLabel } from '../../model/tagDefaults';
 import { useDayPlan } from '../../schedule/DayPlanProvider';
 import { formatClock, formatMin } from '../../schedule/time';
+import { timerLeftSec } from '../../schedule/timer';
 import { useTasks } from '../../store/TaskStore';
 import { useAppTheme } from '../../theme/ThemeProvider';
 
@@ -27,7 +28,8 @@ export default function FocusScreen() {
   const running = task?.status === 'in_progress' && item?.state === 'running';
   const now = useSecondTicker(running);
   const [message, setMessage] = useState<string | null>(null);
-  const [finished, setFinished] = useState<{ diffMin: number } | null>(null);
+  const [finished, setFinished] = useState<{ diffMin: number; restMin?: number } | null>(null);
+  const paused = running && !!task?.pausedAt;
 
   const header = (
     <Stack.Screen
@@ -70,10 +72,12 @@ export default function FocusScreen() {
         <View style={styles.center}>
           <Ionicons name="checkmark-circle" size={72} color={colors.success} />
           <T size={22} weight="700" style={{ textAlign: 'center', marginTop: 8 }}>
-            {task.headline} is done
+            {finished?.restMin !== undefined ? `${task.headline}: partly done` : `${task.headline} is done`}
           </T>
           <T muted style={{ textAlign: 'center', marginTop: 6, marginBottom: 20 }}>
-            {finished
+            {finished?.restMin !== undefined
+              ? `Nice progress. The remaining ${finished.restMin} min were added to today as “${task.headline} (rest)”.`
+              : finished
               ? diff < 0
                 ? `${-diff} min earlier than planned. The rest of your day moved up.`
                 : diff > 0
@@ -94,10 +98,25 @@ export default function FocusScreen() {
 
   const complete = () => {
     const startedAt = task.startedAt ? new Date(task.startedAt).getTime() : Date.now();
-    const tookMin = Math.round((Date.now() - startedAt) / 60000);
+    const pauseNow = task.pausedAt ? (Date.now() - new Date(task.pausedAt).getTime()) / 60000 : 0;
+    const workedMin = Math.round((Date.now() - startedAt) / 60000 - (task.pausedMin ?? 0) - pauseNow);
     const r = plan.complete(task.id);
     if (!r.ok) return setMessage(r.message);
-    setFinished({ diffMin: task.status === 'in_progress' ? tookMin - task.durationMin : 0 });
+    setFinished({ diffMin: task.status === 'in_progress' ? workedMin - task.durationMin : 0 });
+  };
+  const partly = () => {
+    const r = plan.partlyDone(task.id);
+    if (!r.ok) return setMessage(r.message);
+    setFinished({ diffMin: 0, restMin: r.restMin });
+  };
+  const skipToday = () => {
+    plan.skipToday(task.id);
+    setMessage(task.seriesId ? 'Skipped today. The next one comes as the repeat rule says.' : 'Moved to tomorrow.');
+    setTimeout(close, 1200);
+  };
+  const drop = () => {
+    plan.drop(task.id);
+    close();
   };
   const postpone = () => {
     const r = plan.postpone(task.id);
@@ -110,21 +129,27 @@ export default function FocusScreen() {
     if (!r.ok) setMessage(r.message);
   };
 
-  // Timer
+  // Timer. Pauses and "+5 min" extend the planned time; while paused the clock stands still.
   let timer: React.ReactNode = null;
+  let over = false;
+  let pausedForMin = 0;
   if (running) {
-    const startedAt = task.startedAt ? new Date(task.startedAt).getTime() : now;
-    const totalSec = task.durationMin * 60;
-    const elapsed = Math.max(0, (now - startedAt) / 1000);
-    const left = totalSec - elapsed;
-    const over = left < 0;
-    const progress = Math.min(1, elapsed / totalSec);
+    pausedForMin = task.pausedAt ? (now - new Date(task.pausedAt).getTime()) / 60000 : 0;
+    const workSec = (task.durationMin + (task.extendedMin ?? 0)) * 60;
+    const left = timerLeftSec(task, now);
+    const elapsed = workSec - left;
+    over = left < 0;
+    const progress = Math.min(1, elapsed / workSec);
     timer = (
       <Card style={{ alignItems: 'center', paddingVertical: 24 }}>
         <T muted size={13} weight="600">
-          {over ? 'TIME’S UP' : 'TIME LEFT'}
+          {paused ? 'PAUSED' : over ? 'TIME’S UP' : 'TIME LEFT'}
         </T>
-        <T size={56} weight="700" style={{ color: over ? colors.warning : colors.text, fontVariant: ['tabular-nums'] }}>
+        <T
+          size={56}
+          weight="700"
+          style={{ color: paused ? colors.textMuted : over ? colors.warning : colors.text, fontVariant: ['tabular-nums'] }}
+        >
           {over ? `+${formatClock(-left)}` : formatClock(left)}
         </T>
         <View style={[styles.track, { backgroundColor: colors.surfaceAlt }]}>
@@ -133,18 +158,22 @@ export default function FocusScreen() {
               width: `${progress * 100}%`,
               height: '100%',
               borderRadius: 999,
-              backgroundColor: over ? colors.warning : colors.primary,
+              backgroundColor: paused ? colors.textMuted : over ? colors.warning : colors.primary,
             }}
           />
         </View>
         <T muted size={13} style={{ textAlign: 'center', marginTop: 10 }}>
-          {over
-            ? 'Done, or keep going? Everything after this moves later while you work.'
-            : `Started ${formatMin(item!.start)} · planned to end ${formatMin(item!.start + task.durationMin)}`}
+          {paused
+            ? `Paused for ${Math.floor(pausedForMin)} min. The rest of your day moves later while you pause.`
+            : over
+              ? 'Done? Or take a few more minutes. Everything after this moves later while you work.'
+              : `Started ${formatMin(item!.start)} · planned to end ${formatMin(item!.start + occupiedMin(task))}`}
         </T>
       </Card>
     );
   }
+  const postponedOften = (task.postponeCount ?? 0) >= 3 && !item?.meeting;
+  const shrunk = Math.max(5, Math.round(task.durationMin / 2 / 5) * 5);
 
   return (
     <Screen>
@@ -188,9 +217,37 @@ export default function FocusScreen() {
       <Overview task={task} onChecklist={toggleChecklist} onSubtask={toggleSubtask} />
 
       <View style={{ gap: 10, marginTop: 16 }}>
-        {running ? (
+        {running && paused ? (
+          <>
+            {pausedForMin >= 5 ? (
+              <T muted size={13} style={{ textAlign: 'center' }}>
+                That’s a long pause. Carry on, or save the rest for later?
+              </T>
+            ) : null}
+            <Button label="Resume" icon="play" onPress={() => plan.resume(task.id)} />
+            <Button label="Postpone the rest" variant="ghost" icon="play-skip-forward-outline" onPress={partly} />
+            <Button label="Done" variant="ghost" icon="checkmark" onPress={complete} />
+          </>
+        ) : running && over ? (
           <>
             <Button label="Done" icon="checkmark" onPress={complete} />
+            <View style={styles.btnRow}>
+              <View style={{ flex: 1 }}>
+                <Button label="+5 min" variant="ghost" icon="add" onPress={() => plan.extend(task.id, 5)} />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button label="+15 min" variant="ghost" icon="add" onPress={() => plan.extend(task.id, 15)} />
+              </View>
+            </View>
+            <Button label="Partly done, finish later" variant="ghost" icon="pie-chart-outline" onPress={partly} />
+          </>
+        ) : running ? (
+          <>
+            <Button label="Done" icon="checkmark" onPress={complete} />
+            {!item?.meeting ? <Button label="Pause" variant="ghost" icon="pause" onPress={() => plan.pause(task.id)} /> : null}
+            {!item?.meeting ? (
+              <Button label="Partly done, finish later" variant="ghost" icon="pie-chart-outline" onPress={partly} />
+            ) : null}
             {!item?.meeting ? (
               <Button label="Stop and postpone" variant="ghost" icon="play-skip-forward-outline" onPress={postpone} />
             ) : null}
@@ -207,9 +264,39 @@ export default function FocusScreen() {
           </>
         ) : item && !item.waiting ? (
           <>
+            {postponedOften ? (
+              <Card>
+                <T weight="600">Postponed {task.postponeCount} times</T>
+                <T muted size={13} style={{ marginBottom: 10 }}>
+                  Maybe it’s too big for today, or not needed. What would help?
+                </T>
+                <View style={{ gap: 8 }}>
+                  {task.durationMin > 5 ? (
+                    <Button label={`Make it ${shrunk} min`} variant="ghost" icon="contract-outline" onPress={() => plan.shrink(task.id)} />
+                  ) : null}
+                  <Button
+                    label={task.seriesId ? 'Skip it today' : 'Move to tomorrow'}
+                    variant="ghost"
+                    icon="arrow-forward-circle-outline"
+                    onPress={skipToday}
+                  />
+                  <Button label="Drop it" variant="danger" icon="close-circle-outline" onPress={drop} />
+                </View>
+              </Card>
+            ) : null}
             <Button label={`I’m ready, start ${task.durationMin} min timer`} icon="play" onPress={start} />
             {!item.meeting ? (
-              <Button label="Not now, postpone" variant="ghost" icon="play-skip-forward-outline" onPress={postpone} />
+              <>
+                <Button label="Not now, postpone" variant="ghost" icon="play-skip-forward-outline" onPress={postpone} />
+                {!postponedOften ? (
+                  <Button
+                    label={task.seriesId ? 'Skip today' : 'Skip today, do it tomorrow'}
+                    variant="ghost"
+                    icon="arrow-forward-circle-outline"
+                    onPress={skipToday}
+                  />
+                ) : null}
+              </>
             ) : (
               <T muted size={12} style={{ textAlign: 'center' }}>
                 Meetings can’t be postponed. Other tasks move around them.
@@ -284,5 +371,6 @@ const styles = StyleSheet.create({
   center: { alignItems: 'center', paddingTop: 40 },
   track: { width: '100%', height: 8, borderRadius: 999, marginTop: 12, overflow: 'hidden' },
   banner: { borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 12 },
+  btnRow: { flexDirection: 'row', gap: 10 },
   checkRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
 });

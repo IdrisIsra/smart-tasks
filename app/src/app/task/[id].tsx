@@ -29,6 +29,7 @@ import {
   Weekday,
   WEEKDAY_SHORT,
 } from '../../model/task';
+import { describeRepeat } from '../../model/recurrence';
 import { applyTagDefaults, TAG_DEFAULTS, TAG_IDS } from '../../model/tagDefaults';
 import { formatMin, parseHHmm } from '../../schedule/time';
 import { useTasks } from '../../store/TaskStore';
@@ -47,6 +48,7 @@ export default function TaskEditor() {
   const [makeCascade, setMakeCascade] = useState(false);
   const followUps = store.tasks.filter((t) => t.cascadeFromId === draft.id);
   const parent = draft.cascadeFromId ? store.get(draft.cascadeFromId) : undefined;
+  const series = draft.seriesId ? store.get(draft.seriesId) : undefined;
 
   const set = <K extends keyof Task>(key: K, value: Task[K]) => setDraft((d) => ({ ...d, [key]: value }));
 
@@ -96,6 +98,20 @@ export default function TaskEditor() {
         }}
       />
 
+      {series ? (
+        <Card>
+          <T size={13} muted style={{ marginBottom: 8 }}>
+            This is {draft.plannedDate ? `the ${draft.plannedDate}` : 'one day’s'} copy of a repeating task ({describeRepeat(series.repeat!)}). Changes
+            here only affect this one.
+          </T>
+          <Button
+            label="Edit the repeating task"
+            variant="ghost"
+            icon="repeat"
+            onPress={() => router.replace(`/task/${series.id}`)}
+          />
+        </Card>
+      ) : null}
       <Input placeholder="Headline" value={draft.headline} onChangeText={(v) => set('headline', v)} autoFocus={!existing} />
       <Input placeholder="Description" value={draft.description} onChangeText={(v) => set('description', v)} multiline />
 
@@ -127,7 +143,7 @@ export default function TaskEditor() {
 
       <SectionTitle>When</SectionTitle>
       <Card>
-        <T style={{ marginBottom: 8 }}>Day</T>
+        <T style={{ marginBottom: 8 }}>{draft.repeat && !draft.seriesId ? 'Starts' : 'Day'}</T>
         <ChipRow>
           <Chip label="Today" selected={draft.plannedDate === todayKey} onPress={() => set('plannedDate', todayKey)} />
           <Chip label="Tomorrow" selected={draft.plannedDate === tomorrowKey} onPress={() => set('plannedDate', tomorrowKey)} />
@@ -208,11 +224,24 @@ export default function TaskEditor() {
         ) : null}
       </Card>
 
-      <SectionTitle>Repeat</SectionTitle>
-      <Card>
-        <ToggleRow label="Repeats" value={!!draft.repeat} onChange={(v) => set('repeat', v ? DEFAULT_REPEAT : null)} />
-        {draft.repeat ? <RepeatEditor value={draft.repeat} onChange={(r) => set('repeat', r)} /> : null}
-      </Card>
+      {!series ? (
+        <>
+          <SectionTitle>Repeat</SectionTitle>
+          <Card>
+            <ToggleRow
+              label="Repeats"
+              hint={
+                draft.repeat
+                  ? 'A copy goes on your plan on each day it is due. Edits here update the copies that haven’t started.'
+                  : undefined
+              }
+              value={!!draft.repeat}
+              onChange={(v) => set('repeat', v ? DEFAULT_REPEAT : null)}
+            />
+            {draft.repeat ? <RepeatEditor value={draft.repeat} onChange={(r) => set('repeat', r)} /> : null}
+          </Card>
+        </>
+      ) : null}
 
       <SectionTitle>Cascading</SectionTitle>
       <Card>
@@ -240,7 +269,8 @@ export default function TaskEditor() {
       <SectionTitle>Reminder</SectionTitle>
       <Card>
         <ToggleRow
-          label="Remind me"
+          label="Custom reminder"
+          hint="Without one, you get the heads-up set in Settings and a notification when the task starts."
           value={!!draft.reminder}
           onChange={(v) => set('reminder', v ? { minutesBefore: 10, location: null, note: '' } : null)}
         />
@@ -317,7 +347,14 @@ export default function TaskEditor() {
 
       <View style={{ gap: 10, marginTop: 24 }}>
         <Button label="Save task" icon="checkmark" onPress={save} />
-        {existing ? <Button label="Delete task" variant="danger" icon="trash-outline" onPress={remove} /> : null}
+        {existing ? (
+          <Button
+            label={draft.seriesId ? 'Skip this one' : draft.repeat ? 'Delete repeating task' : 'Delete task'}
+            variant="danger"
+            icon="trash-outline"
+            onPress={remove}
+          />
+        ) : null}
       </View>
     </Screen>
   );
@@ -383,7 +420,7 @@ function RepeatEditor({ value, onChange }: { value: Repeat; onChange: (r: Repeat
         </Row>
       )}
       <T muted size={13}>
-        Available days
+        Available days (none picked means any day)
       </T>
       <ChipRow>
         {WEEKDAY_SHORT.map((label, i) => (

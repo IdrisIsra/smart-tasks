@@ -1,16 +1,19 @@
 import { router, useIsFocused } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { CardBadge, TaskCard } from '../../components/TaskCard';
 import { Button, Card, Screen, SectionTitle, T } from '../../components/ui';
 import type { Warning } from '../../engine';
 import { DayItem, promptKey, useDayPlan } from '../../schedule/DayPlanProvider';
 import { formatClock, formatDuration, formatMin } from '../../schedule/time';
+import { timerLeftSec } from '../../schedule/timer';
+import { useTasks } from '../../store/TaskStore';
 import { useSecondTicker } from '../../hooks/useSecondTicker';
 import { useAppTheme } from '../../theme/ThemeProvider';
 
 export default function TodayScreen() {
   const plan = useDayPlan();
+  const store = useTasks();
   const { colors } = useAppTheme();
   const focused = useIsFocused();
   const [flash, setFlash] = useState<string | null>(null);
@@ -68,8 +71,34 @@ export default function TodayScreen() {
         <Banner tone="danger" text={`The planner hit a problem: ${plan.error}`} />
       ) : null}
       {flash ? <Banner tone="primary" text={flash} /> : null}
+      {store.lastRollover && store.lastRollover.carried + store.lastRollover.skipped > 0 ? (
+        <Banner
+          tone="primary"
+          text={rolloverText(store.lastRollover)}
+          action={{ label: 'OK', onPress: store.dismissRollover }}
+        />
+      ) : null}
       {plan.warnings.map((w, i) => (
-        <Banner key={i} tone="warning" text={warningText(w, plan.item)} />
+        <Banner
+          key={i}
+          tone="warning"
+          text={warningText(w, plan.item)}
+          action={
+            w.type === 'deadline_at_risk'
+              ? {
+                  label: 'Make room',
+                  onPress: () => {
+                    const moved = plan.bumpForDeadline(w.taskId);
+                    setFlash(
+                      moved
+                        ? `Moved “${moved}” to tomorrow to make room.`
+                        : 'Nothing less important comes before it. Try moving something yourself.',
+                    );
+                  },
+                }
+              : undefined
+          }
+        />
       ))}
 
       <FocusCard onOpen={open} onMessage={setFlash} />
@@ -150,13 +179,13 @@ function FocusCard({ onOpen, onMessage }: { onOpen: (id: string) => void; onMess
 
   if (plan.running) {
     const item = plan.running;
-    const startedAt = item.task.startedAt ? new Date(item.task.startedAt).getTime() : now;
-    const leftSec = (startedAt + item.task.durationMin * 60000 - now) / 1000;
+    const leftSec = timerLeftSec(item.task, now);
     const over = leftSec < 0;
+    const paused = !!item.task.pausedAt;
     return (
       <Card style={{ borderColor: over ? colors.warning : colors.primary, borderWidth: 1 }}>
         <T muted size={12} weight="600">
-          IN PROGRESS
+          {paused ? 'PAUSED' : 'IN PROGRESS'}
         </T>
         <T size={18} weight="700">
           {item.task.headline}
@@ -165,7 +194,11 @@ function FocusCard({ onOpen, onMessage }: { onOpen: (id: string) => void; onMess
           {over ? `+${formatClock(-leftSec)}` : formatClock(leftSec)}
         </T>
         <T muted size={13} style={{ marginBottom: 10 }}>
-          {over ? 'Over the planned time. Everything after it moves later as you go.' : 'left on the timer'}
+          {paused
+            ? 'Paused. Everything after it moves later until you resume.'
+            : over
+              ? 'Over the planned time. Everything after it moves later as you go.'
+              : 'left on the timer'}
         </T>
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
@@ -239,15 +272,37 @@ function NowLine({ nowMin }: { nowMin: number }) {
   );
 }
 
-function Banner({ text, tone }: { text: string; tone: 'warning' | 'danger' | 'primary' }) {
+function Banner({
+  text,
+  tone,
+  action,
+}: {
+  text: string;
+  tone: 'warning' | 'danger' | 'primary';
+  action?: { label: string; onPress: () => void };
+}) {
   const { colors } = useAppTheme();
   return (
     <View style={[styles.banner, { borderColor: colors[tone], backgroundColor: colors[tone] + '18' }]}>
-      <T size={13} style={{ color: colors.text }}>
+      <T size={13} style={{ color: colors.text, flex: 1 }}>
         {text}
       </T>
+      {action ? (
+        <Pressable accessibilityRole="button" onPress={action.onPress} hitSlop={8} style={{ paddingHorizontal: 6 }}>
+          <T size={13} weight="700" style={{ color: colors[tone] }}>
+            {action.label}
+          </T>
+        </Pressable>
+      ) : null}
     </View>
   );
+}
+
+function rolloverText(r: { carried: number; skipped: number }) {
+  const parts: string[] = [];
+  if (r.carried) parts.push(`${r.carried} unfinished ${r.carried === 1 ? 'task' : 'tasks'} moved over to today`);
+  if (r.skipped) parts.push(`${r.skipped} missed ${r.skipped === 1 ? 'repeat or meeting was' : 'repeats or meetings were'} let go`);
+  return parts.join('. ') + '.';
 }
 
 function badgesFor(item: DayItem): CardBadge[] {
@@ -260,7 +315,8 @@ function badgesFor(item: DayItem): CardBadge[] {
   if (item.waiting) b.push({ label: 'Locked', tone: 'muted', icon: 'lock-closed-outline' });
   if (item.state === 'done' && item.task.startedAt) {
     const took = item.end - item.start;
-    const diff = took - item.task.durationMin;
+    // Pauses don't count as running over.
+    const diff = took - item.task.durationMin - Math.round(item.task.pausedMin ?? 0);
     if (diff <= -1) b.push({ label: `${-diff} min early`, tone: 'success' });
     if (diff >= 1) b.push({ label: `${diff} min over`, tone: 'warning' });
   }
@@ -302,5 +358,5 @@ function warningText(w: Warning, find: (id: string) => DayItem | undefined): str
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', gap: 10 },
-  banner: { borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 10 },
+  banner: { borderWidth: 1, borderRadius: 10, padding: 10, marginBottom: 10, flexDirection: 'row', alignItems: 'center', gap: 8 },
 });

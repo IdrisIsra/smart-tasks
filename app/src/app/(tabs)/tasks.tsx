@@ -1,34 +1,44 @@
 import React, { useMemo, useState } from 'react';
 import { TaskCard } from '../../components/TaskCard';
 import { Chip, ChipRow, Input, Screen, SectionTitle, T } from '../../components/ui';
-import { CATEGORIES, CategoryId, Task } from '../../model/task';
+import { useDateKey } from '../../hooks/useDateKey';
+import { addDays, describeRepeat, parseDateKey } from '../../model/recurrence';
+import { CATEGORIES, CategoryId, isSeries, Task } from '../../model/task';
 import { useTasks } from '../../store/TaskStore';
 
 type Filter = 'open' | 'done' | 'all';
+const OPEN: Task['status'][] = ['todo', 'in_progress', 'postponed'];
 
 export default function TasksScreen() {
   const { tasks } = useTasks();
+  const today = useDateKey();
   const [category, setCategory] = useState<CategoryId | null>(null);
   const [filter, setFilter] = useState<Filter>('open');
   const [query, setQuery] = useState('');
 
-  const visible = useMemo(() => {
+  const { repeating, groups } = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return tasks
-      .filter((t) => (category ? t.category === category : true))
-      .filter((t) => (filter === 'all' ? true : filter === 'done' ? t.status === 'done' : t.status !== 'done'))
-      .filter((t) => !q || `${t.headline} ${t.description} ${t.project}`.toLowerCase().includes(q))
-      .sort((a, b) => b.importance - a.importance);
-  }, [tasks, category, filter, query]);
+    const matches = (t: Task) =>
+      (!category || t.category === category) && (!q || `${t.headline} ${t.description} ${t.project}`.toLowerCase().includes(q));
+    const repeating = filter === 'done' ? [] : tasks.filter((t) => isSeries(t) && matches(t));
+    const visible = tasks
+      .filter((t) => !isSeries(t) && matches(t))
+      // One day's copy of a repeating task only shows here once it is done, or while it is today's.
+      .filter((t) => !t.seriesId || t.status === 'done' || (t.plannedDate === today && OPEN.includes(t.status)))
+      .filter((t) => (filter === 'all' ? true : filter === 'done' ? t.status === 'done' : OPEN.includes(t.status)));
 
-  const byProject = useMemo(() => {
+    const groupOf = (t: Task): string => {
+      if (filter === 'done') return t.completedAt ? dayLabel(t.completedAt.slice(0, 10), today) : 'Done';
+      if (!t.plannedDate) return 'Backlog';
+      if (t.plannedDate < today) return 'Earlier';
+      return dayLabel(t.plannedDate, today);
+    };
+    const order = (t: Task) => (filter === 'done' ? -(new Date(t.completedAt ?? 0).getTime()) : t.plannedDate ? Number(t.plannedDate.replace(/-/g, '')) : 9e8);
+    const sorted = [...visible].sort((a, b) => order(a) - order(b) || b.importance - a.importance);
     const groups = new Map<string, Task[]>();
-    visible.forEach((t) => {
-      const key = t.project || 'No project';
-      groups.set(key, [...(groups.get(key) ?? []), t]);
-    });
-    return [...groups.entries()];
-  }, [visible]);
+    sorted.forEach((t) => groups.set(groupOf(t), [...(groups.get(groupOf(t)) ?? []), t]));
+    return { repeating, groups: [...groups.entries()] };
+  }, [tasks, category, filter, query, today]);
 
   return (
     <Screen>
@@ -52,14 +62,22 @@ export default function TasksScreen() {
           />
         ))}
       </ChipRow>
-      {byProject.length === 0 ? (
+      {groups.length === 0 && repeating.length === 0 ? (
         <T muted style={{ marginTop: 24 }}>
           No tasks match.
         </T>
       ) : null}
-      {byProject.map(([project, list]) => (
-        <React.Fragment key={project}>
-          <SectionTitle>{project}</SectionTitle>
+      {repeating.length ? (
+        <>
+          <SectionTitle>Repeating</SectionTitle>
+          {repeating.map((t) => (
+            <TaskCard key={t.id} task={t} note={describeRepeat(t.repeat!)} time={t.fixedStart ?? undefined} />
+          ))}
+        </>
+      ) : null}
+      {groups.map(([label, list]) => (
+        <React.Fragment key={label}>
+          <SectionTitle>{label}</SectionTitle>
           {list.map((t) => (
             <TaskCard key={t.id} task={t} time={t.fixedStart ?? undefined} />
           ))}
@@ -67,4 +85,11 @@ export default function TasksScreen() {
       ))}
     </Screen>
   );
+}
+
+function dayLabel(key: string, today: string): string {
+  if (key === today) return 'Today';
+  if (key === addDays(today, 1)) return 'Tomorrow';
+  if (key === addDays(today, -1)) return 'Yesterday';
+  return parseDateKey(key).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 }

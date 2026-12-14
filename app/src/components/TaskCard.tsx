@@ -2,7 +2,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { router } from 'expo-router';
 import React from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { categoryInfo, IMPORTANCE_LABELS, Task } from '../model/task';
+import { categoryInfo, IMPORTANCE_LABELS, isSeries, Task } from '../model/task';
 import { tagLabel } from '../model/tagDefaults';
 import { useTasks } from '../store/TaskStore';
 import { useAppTheme } from '../theme/ThemeProvider';
@@ -39,6 +39,8 @@ export function TaskCard({
   const { setStatus } = useTasks();
   const cat = categoryInfo(task.category);
   const done = task.status === 'done';
+  const skipped = task.status === 'skipped';
+  const series = isSeries(task);
   const toneColor = (tone: CardBadge['tone']) =>
     tone === 'muted' ? colors.textMuted : colors[tone];
 
@@ -60,12 +62,12 @@ export function TaskCard({
         accessibilityRole="checkbox"
         accessibilityState={{ checked: done, disabled: !active }}
         accessibilityLabel={`Mark ${task.headline} done`}
-        disabled={!active}
+        disabled={!active || series || skipped}
         onPress={onToggleDone ?? (() => setStatus(task.id, done ? 'todo' : 'done'))}
         style={styles.check}
       >
         <Ionicons
-          name={done ? 'checkmark-circle' : 'ellipse-outline'}
+          name={series ? 'repeat' : done ? 'checkmark-circle' : skipped ? 'remove-circle-outline' : 'ellipse-outline'}
           size={24}
           color={done ? colors.success : colors.textMuted}
         />
@@ -81,7 +83,7 @@ export function TaskCard({
             {task.durationMin} min
           </T>
           {!task.flexible ? <Ionicons name="lock-closed" size={12} color={colors.textMuted} /> : null}
-          {task.repeat ? <Ionicons name="repeat" size={13} color={colors.textMuted} /> : null}
+          {task.repeat || task.seriesId ? <Ionicons name="repeat" size={13} color={colors.textMuted} /> : null}
           {task.cascadeFromId ? <Ionicons name="git-branch-outline" size={13} color={colors.textMuted} /> : null}
           {task.importance >= 3 ? (
             <T size={12} weight="600" style={{ color: colors.warning }}>
@@ -89,7 +91,7 @@ export function TaskCard({
             </T>
           ) : null}
         </View>
-        <T size={16} weight="600" style={done ? { textDecorationLine: 'line-through', opacity: 0.6 } : undefined}>
+        <T size={16} weight="600" style={done || skipped ? { textDecorationLine: 'line-through', opacity: 0.6 } : undefined}>
           {task.headline || 'Untitled task'}
         </T>
         <T muted size={12}>

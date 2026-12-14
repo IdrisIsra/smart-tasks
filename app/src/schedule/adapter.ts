@@ -11,24 +11,33 @@ import type {
   Interval,
   Task as EngineTask,
 } from '../engine';
-import type { CategoryId, Task } from '../model/task';
+import { isSeries, occupiedMin, type CategoryId, type Task } from '../model/task';
+import { DEFAULT_SETTINGS, type Settings } from '../store/SettingsStore';
 
 /**
  * GUESS: the day runs 08:00 to 22:00, and work tasks only go between 09:00 and
  * 17:00 (17:00 matches the default deadline). Every other category may go
  * anywhere in the day. Meetings and pinned tasks ignore these windows.
+ * All four times are editable in Settings.
  */
-export const DAY_CONFIG: EngineConfig = {
-  dayStart: 8 * 60,
-  dayEnd: 22 * 60,
-  categoryWindows: {
-    work: [{ start: 9 * 60, end: 17 * 60 }],
-  },
-};
+export function dayConfig(s: Pick<Settings, 'dayStart' | 'dayEnd' | 'workStart' | 'workEnd'> = DEFAULT_SETTINGS): EngineConfig {
+  return {
+    dayStart: s.dayStart,
+    dayEnd: s.dayEnd,
+    categoryWindows: { work: [{ start: s.workStart, end: s.workEnd }] },
+  };
+}
 
-export const CATEGORY_WINDOW_LABEL: Partial<Record<CategoryId, Interval>> = {
-  work: { start: 9 * 60, end: 17 * 60 },
-};
+export const DAY_CONFIG: EngineConfig = dayConfig();
+
+export const categoryWindow = (c: CategoryId, s: Settings = DEFAULT_SETTINGS): Interval | undefined =>
+  c === 'work' ? { start: s.workStart, end: s.workEnd } : undefined;
+
+/** Minutes the task takes on today's timeline, counting a pause that is still going on. */
+export function engineDuration(t: Task, nowMs: number = Date.now()): number {
+  const ongoingPause = t.pausedAt ? Math.max(0, Math.floor((nowMs - new Date(t.pausedAt).getTime()) / 60000)) : 0;
+  return Math.max(1, Math.round(occupiedMin(t) + ongoingPause));
+}
 
 const CATEGORY_TO_ENGINE: Record<CategoryId, EngineCategory> = {
   work: 'work',
@@ -68,11 +77,12 @@ export interface EngineInput {
   blocked: { task: Task; parent: Task }[];
 }
 
-export function toEngine(all: Task[], day: Day): EngineInput {
+export function toEngine(all: Task[], day: Day, nowMs: number = Date.now()): EngineInput {
   const byId = new Map(all.map((t) => [t.id, t]));
   const candidates = all.filter((t) => {
     if (t.plannedDate !== day.dateKey) return false;
-    if (t.status === 'postponed') return false; // moved off the day
+    if (isSeries(t)) return false; // the rule itself; its occurrences are planned
+    if (t.status === 'postponed' || t.status === 'skipped') return false; // moved off the day
     if (t.status === 'done') return sameDay(t.completedAt, day);
     return true;
   });
@@ -85,7 +95,7 @@ export function toEngine(all: Task[], day: Day): EngineInput {
     if (t.cascadeFromId) {
       const parent = byId.get(t.cascadeFromId);
       if (parent && included.has(parent.id)) cascadeAfter = parent.id;
-      else if (parent && parent.status !== 'done') {
+      else if (parent && parent.status !== 'done' && parent.status !== 'skipped') {
         blocked.push({ task: t, parent });
         continue;
       }
@@ -103,7 +113,7 @@ export function toEngine(all: Task[], day: Day): EngineInput {
       kind: meeting ? 'meeting' : 'task',
       flexible: meeting ? false : t.flexible,
       importance: t.importance,
-      durationMin: Math.max(1, Math.round(t.durationMin)),
+      durationMin: engineDuration(t, nowMs),
       status: 'pending',
       postponeCount: t.postponeCount ?? 0,
     };

@@ -1,7 +1,9 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
+import { NotificationBridge } from '../notify/NotificationBridge';
 import { DayPlanProvider } from '../schedule/DayPlanProvider';
+import { SettingsProvider } from '../store/SettingsStore';
 import { TaskStoreProvider } from '../store/TaskStore';
 import { AppThemeProvider, useAppTheme } from '../theme/ThemeProvider';
 
@@ -22,6 +24,7 @@ function Navigator() {
   return (
     <ThemeProvider value={navTheme}>
       <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
+      <NotificationBridge />
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="task/[id]" options={{ presentation: 'modal', title: 'Task' }} />
@@ -34,11 +37,13 @@ function Navigator() {
 export default function RootLayout() {
   return (
     <AppThemeProvider>
-      <TaskStoreProvider>
-        <DayPlanProvider>
-          <Navigator />
-        </DayPlanProvider>
-      </TaskStoreProvider>
+      <SettingsProvider>
+        <TaskStoreProvider>
+          <DayPlanProvider>
+            <Navigator />
+          </DayPlanProvider>
+        </TaskStoreProvider>
+      </SettingsProvider>
     </AppThemeProvider>
   );
 }

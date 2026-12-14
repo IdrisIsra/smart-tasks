@@ -105,7 +105,11 @@ export interface CoResponsible {
   done: boolean;
 }
 
-export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'postponed';
+/**
+ * 'skipped' = let go without doing it: a missed occurrence of a repeating task,
+ * a past meeting nobody marked done, or "drop it" after repeated postponing.
+ */
+export type TaskStatus = 'todo' | 'in_progress' | 'done' | 'postponed' | 'skipped';
 
 export interface Task {
   id: string;
@@ -151,7 +155,25 @@ export interface Task {
   notBefore?: string | null;
   /** How many times the task was postponed. */
   postponeCount?: number;
+  /** While the focus timer is paused: when the pause began (ISO). */
+  pausedAt?: string | null;
+  /** Minutes the focus timer has been paused in total. The task occupies this much extra time today. */
+  pausedMin?: number;
+  /** Minutes added with "+5 min" / "+15 min" when time was up. */
+  extendedMin?: number;
+  /**
+   * Set on a single day's occurrence of a repeating task: the id of the task
+   * that holds the repeat rule (the "series"). The series itself is never
+   * planned; the app creates one occurrence per due day (src/model/recurrence.ts).
+   */
+  seriesId?: string | null;
 }
+
+/** A task that holds a repeat rule and spawns daily occurrences. */
+export const isSeries = (t: Task) => !!t.repeat && !t.seriesId;
+
+/** Planned minutes including extensions and pauses: what the task occupies on today's timeline. */
+export const occupiedMin = (t: Task) => t.durationMin + (t.extendedMin ?? 0) + (t.pausedMin ?? 0);
 
 let counter = 0;
 export const newId = (): string =>
@@ -212,6 +234,10 @@ export function createTask(partial: Partial<Task> = {}): Task {
     startedAt: null,
     notBefore: null,
     postponeCount: 0,
+    pausedAt: null,
+    pausedMin: 0,
+    extendedMin: 0,
+    seriesId: null,
     ...partial,
   };
 }
