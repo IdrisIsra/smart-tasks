@@ -1,6 +1,6 @@
 # Focusday (working name)
 
-Smart time and task management app. Expo SDK 54, React Native 0.81, Expo Router, runs on iOS, Android and web. Light and dark mode follow the system, with a System / Light / Dark switch in Settings.
+Smart time and task management app. Expo SDK 58, React Native 0.88, Expo Router, runs on iOS, Android and web. Light and dark mode follow the system, with a System / Light / Dark switch in Settings.
 
 ## Run it
 

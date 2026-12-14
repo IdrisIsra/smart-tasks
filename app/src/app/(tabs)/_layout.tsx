@@ -31,7 +31,7 @@ export default function TabsLayout() {
         options={{
           title: 'Today',
           headerRight: addButton,
-          tabBarIcon: ({ color, size }) => <Ionicons name="today-outline" color={color} size={size} />,
+          tabBarIcon: ({ color, size }) => <Ionicons name="today-outline" color={color as string} size={size} />,
         }}
       />
       <Tabs.Screen
@@ -39,14 +39,14 @@ export default function TabsLayout() {
         options={{
           title: 'Tasks',
           headerRight: addButton,
-          tabBarIcon: ({ color, size }) => <Ionicons name="list-outline" color={color} size={size} />,
+          tabBarIcon: ({ color, size }) => <Ionicons name="list-outline" color={color as string} size={size} />,
         }}
       />
       <Tabs.Screen
         name="settings"
         options={{
           title: 'Settings',
-          tabBarIcon: ({ color, size }) => <Ionicons name="settings-outline" color={color} size={size} />,
+          tabBarIcon: ({ color, size }) => <Ionicons name="settings-outline" color={color as string} size={size} />,
         }}
       />
     </Tabs>
