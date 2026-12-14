@@ -30,9 +30,12 @@ import {
   WEEKDAY_SHORT,
 } from '../../model/task';
 import { applyTagDefaults, TAG_DEFAULTS, TAG_IDS } from '../../model/tagDefaults';
-import { formatMin, parseHHmm } from '../../schedule/planDay';
+import { formatMin, parseHHmm } from '../../schedule/time';
 import { useTasks } from '../../store/TaskStore';
 import { useAppTheme } from '../../theme/ThemeProvider';
+
+/** A tag that makes the task fixed (e.g. Meeting) also needs a time, or the planner can't pin it. */
+const withFixedTime = (t: Task): Task => (!t.flexible && !t.fixedStart ? { ...t, fixedStart: '09:00' } : t);
 
 const DEFAULT_REPEAT: Repeat = { kind: 'times_per', count: 3, per: 'week', availableDays: [1, 2, 3, 4, 5] };
 
@@ -69,7 +72,7 @@ export default function TaskEditor() {
 
   const toggleTag = (tag: string) =>
     setDraft((d) =>
-      d.tags.includes(tag) ? { ...d, tags: d.tags.filter((t) => t !== tag) } : applyTagDefaults({ ...d, tags: [...d.tags, tag] }, tag),
+      d.tags.includes(tag) ? { ...d, tags: d.tags.filter((t) => t !== tag) } : withFixedTime(applyTagDefaults({ ...d, tags: [...d.tags, tag] }, tag)),
     );
 
   const deadline = draft.deadline ? new Date(draft.deadline) : null;

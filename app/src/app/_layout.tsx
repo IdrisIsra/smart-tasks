@@ -1,7 +1,7 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
-import { Stack } from 'expo-router';
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import React from 'react';
+import { DayPlanProvider } from '../schedule/DayPlanProvider';
 import { TaskStoreProvider } from '../store/TaskStore';
 import { AppThemeProvider, useAppTheme } from '../theme/ThemeProvider';
 
@@ -25,6 +25,7 @@ function Navigator() {
       <Stack>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="task/[id]" options={{ presentation: 'modal', title: 'Task' }} />
+        <Stack.Screen name="focus/[id]" options={{ presentation: 'modal', title: 'Focus' }} />
       </Stack>
     </ThemeProvider>
   );
@@ -34,7 +35,9 @@ export default function RootLayout() {
   return (
     <AppThemeProvider>
       <TaskStoreProvider>
-        <Navigator />
+        <DayPlanProvider>
+          <Navigator />
+        </DayPlanProvider>
       </TaskStoreProvider>
     </AppThemeProvider>
   );

@@ -142,6 +142,15 @@ export interface Task {
   fixedStart: string | null;
   createdAt: string;
   completedAt: string | null;
+
+  // Runtime fields written by the rescheduling engine. Optional so tasks saved
+  // by older versions still load.
+  /** When the focus timer was started (ISO). Set while in progress and kept once done. */
+  startedAt?: string | null;
+  /** Earliest start after a postpone (ISO). Only counts on the day it was set. */
+  notBefore?: string | null;
+  /** How many times the task was postponed. */
+  postponeCount?: number;
 }
 
 let counter = 0;
@@ -200,6 +209,9 @@ export function createTask(partial: Partial<Task> = {}): Task {
     fixedStart: null,
     createdAt: new Date().toISOString(),
     completedAt: null,
+    startedAt: null,
+    notBefore: null,
+    postponeCount: 0,
     ...partial,
   };
 }
@@ -216,11 +228,4 @@ export function createCascadeTask(parent: Task): Task {
     cascadeFromId: parent.id,
     cascadeOffsetMin: 60,
   });
-}
-
-/** A cascading task is only active once its parent is done. */
-export function isActive(task: Task, all: Task[]): boolean {
-  if (!task.cascadeFromId) return true;
-  const parent = all.find((t) => t.id === task.cascadeFromId);
-  return !parent || parent.status === 'done';
 }

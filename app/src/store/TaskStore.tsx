@@ -6,7 +6,8 @@ type Action =
   | { type: 'load'; tasks: Task[] }
   | { type: 'upsert'; task: Task }
   | { type: 'remove'; id: string }
-  | { type: 'setStatus'; id: string; status: Task['status'] };
+  | { type: 'setStatus'; id: string; status: Task['status'] }
+  | { type: 'patchMany'; patches: { id: string; patch: Partial<Task> }[] };
 
 interface State {
   loaded: boolean;
@@ -39,10 +40,23 @@ function reducer(state: State, action: Action): State {
         ...state,
         tasks: state.tasks.map((t) =>
           t.id === action.id
-            ? { ...t, status: action.status, completedAt: action.status === 'done' ? new Date().toISOString() : null }
+            ? {
+                ...t,
+                status: action.status,
+                completedAt: action.status === 'done' ? new Date().toISOString() : null,
+                // Reopening or resetting a task forgets its timer.
+                startedAt: action.status === 'done' || action.status === 'in_progress' ? t.startedAt : null,
+              }
             : t,
         ),
       };
+    case 'patchMany': {
+      const byId = new Map(action.patches.map((p) => [p.id, p.patch]));
+      return {
+        ...state,
+        tasks: state.tasks.map((t) => (byId.has(t.id) ? { ...t, ...byId.get(t.id) } : t)),
+      };
+    }
   }
 }
 
@@ -53,6 +67,7 @@ interface TaskStoreValue {
   upsert: (task: Task) => void;
   remove: (id: string) => void;
   setStatus: (id: string, status: Task['status']) => void;
+  patchMany: (patches: { id: string; patch: Partial<Task> }[]) => void;
   resetSample: () => void;
 }
 
@@ -89,6 +104,7 @@ export function TaskStoreProvider({ children }: { children: React.ReactNode }) {
       upsert: (task) => dispatch({ type: 'upsert', task }),
       remove: (id) => dispatch({ type: 'remove', id }),
       setStatus: (id, status) => dispatch({ type: 'setStatus', id, status }),
+      patchMany: (patches) => dispatch({ type: 'patchMany', patches }),
       resetSample: () => dispatch({ type: 'load', tasks: sampleTasks() }),
     }),
     [state],
@@ -103,7 +119,17 @@ export function useTasks(): TaskStoreValue {
   return v;
 }
 
-/** Sample day so the first launch is not empty. */
+/** "HH:mm" a number of minutes from now, rounded up to the next quarter hour. */
+function soon(minutesFromNow: number): string {
+  const d = new Date(Date.now() + minutesFromNow * 60000);
+  const total = Math.min(Math.ceil((d.getHours() * 60 + d.getMinutes()) / 15) * 15, 21 * 60);
+  return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+}
+
+/**
+ * Sample day so the first launch is not empty. The meeting and the lunch are
+ * placed relative to now, so the day can be tried out at any hour.
+ */
 export function sampleTasks(): Task[] {
   const today = toDateKey(new Date());
   const standup = createTask({
@@ -113,7 +139,7 @@ export function sampleTasks(): Task[] {
     flexible: false,
     importance: 3,
     durationMin: 15,
-    fixedStart: '09:30',
+    fixedStart: soon(45),
     plannedDate: today,
   });
   const report = createTask({
@@ -138,12 +164,12 @@ export function sampleTasks(): Task[] {
     plannedDate: today,
     cascadeFromId: report.id,
   });
-  const lunch = createTask({
-    headline: 'Lunch with Sam',
+  const coffee = createTask({
+    headline: 'Coffee with Sam',
     category: 'social',
     flexible: false,
     durationMin: 60,
-    fixedStart: '12:30',
+    fixedStart: soon(180),
     location: 'Corner café',
     plannedDate: today,
   });
@@ -172,5 +198,5 @@ export function sampleTasks(): Task[] {
     importance: 2,
     plannedDate: today,
   });
-  return [standup, report, review, lunch, yoga, read, meditate];
+  return [standup, report, review, coffee, yoga, read, meditate];
 }

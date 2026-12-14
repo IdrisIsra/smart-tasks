@@ -8,20 +8,48 @@ import { useTasks } from '../store/TaskStore';
 import { useAppTheme } from '../theme/ThemeProvider';
 import { T } from './ui';
 
-export function TaskCard({ task, time, active = true }: { task: Task; time?: string; active?: boolean }) {
+export interface CardBadge {
+  label: string;
+  tone: 'primary' | 'warning' | 'danger' | 'muted' | 'success';
+  icon?: keyof typeof Ionicons.glyphMap;
+}
+
+export function TaskCard({
+  task,
+  time,
+  active = true,
+  badges = [],
+  note,
+  onPress,
+  onToggleDone,
+  highlight,
+}: {
+  task: Task;
+  time?: string;
+  /** False greys the card out and disables the checkbox (e.g. a cascading task waiting for its parent). */
+  active?: boolean;
+  badges?: CardBadge[];
+  /** Extra line under the meta line. */
+  note?: string;
+  onPress?: () => void;
+  onToggleDone?: () => void;
+  highlight?: boolean;
+}) {
   const { colors } = useAppTheme();
   const { setStatus } = useTasks();
   const cat = categoryInfo(task.category);
   const done = task.status === 'done';
+  const toneColor = (tone: CardBadge['tone']) =>
+    tone === 'muted' ? colors.textMuted : colors[tone];
 
   return (
     <Pressable
-      onPress={() => router.push(`/task/${task.id}`)}
+      onPress={onPress ?? (() => router.push(`/task/${task.id}`))}
       style={({ pressed }) => [
         styles.card,
         {
           backgroundColor: colors.surface,
-          borderColor: colors.border,
+          borderColor: highlight ? colors.primary : colors.border,
           borderLeftColor: cat.color,
           opacity: pressed ? 0.8 : active ? 1 : 0.5,
         },
@@ -33,7 +61,7 @@ export function TaskCard({ task, time, active = true }: { task: Task; time?: str
         accessibilityState={{ checked: done, disabled: !active }}
         accessibilityLabel={`Mark ${task.headline} done`}
         disabled={!active}
-        onPress={() => setStatus(task.id, done ? 'todo' : 'done')}
+        onPress={onToggleDone ?? (() => setStatus(task.id, done ? 'todo' : 'done'))}
         style={styles.check}
       >
         <Ionicons
@@ -66,8 +94,24 @@ export function TaskCard({ task, time, active = true }: { task: Task; time?: str
         </T>
         <T muted size={12}>
           {[cat.label, task.project, ...task.tags.map(tagLabel)].filter(Boolean).join(' · ')}
-          {!active ? ' · waits for previous task' : ''}
         </T>
+        {note ? (
+          <T muted size={12} style={{ marginTop: 2 }}>
+            {note}
+          </T>
+        ) : null}
+        {badges.length ? (
+          <View style={[styles.row, { marginTop: 6, flexWrap: 'wrap' }]}>
+            {badges.map((b) => (
+              <View key={b.label} style={[styles.badge, { borderColor: toneColor(b.tone) }]}>
+                {b.icon ? <Ionicons name={b.icon} size={11} color={toneColor(b.tone)} /> : null}
+                <T size={11} weight="600" style={{ color: toneColor(b.tone) }}>
+                  {b.label}
+                </T>
+              </View>
+            ))}
+          </View>
+        ) : null}
       </View>
     </Pressable>
   );
@@ -86,4 +130,13 @@ const styles = StyleSheet.create({
   },
   check: { padding: 2 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 2 },
+  badge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
 });
