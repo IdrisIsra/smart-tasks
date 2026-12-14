@@ -1,0 +1,176 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import React, { createContext, useContext, useEffect, useMemo, useReducer, useRef } from 'react';
+import { createTask, Task, toDateKey } from '../model/task';
+
+type Action =
+  | { type: 'load'; tasks: Task[] }
+  | { type: 'upsert'; task: Task }
+  | { type: 'remove'; id: string }
+  | { type: 'setStatus'; id: string; status: Task['status'] };
+
+interface State {
+  loaded: boolean;
+  tasks: Task[];
+}
+
+function reducer(state: State, action: Action): State {
+  switch (action.type) {
+    case 'load':
+      return { loaded: true, tasks: action.tasks };
+    case 'upsert': {
+      const exists = state.tasks.some((t) => t.id === action.task.id);
+      return {
+        ...state,
+        tasks: exists
+          ? state.tasks.map((t) => (t.id === action.task.id ? action.task : t))
+          : [...state.tasks, action.task],
+      };
+    }
+    case 'remove':
+      return {
+        ...state,
+        // Removing a parent also detaches its cascading follow-ups.
+        tasks: state.tasks
+          .filter((t) => t.id !== action.id)
+          .map((t) => (t.cascadeFromId === action.id ? { ...t, cascadeFromId: null } : t)),
+      };
+    case 'setStatus':
+      return {
+        ...state,
+        tasks: state.tasks.map((t) =>
+          t.id === action.id
+            ? { ...t, status: action.status, completedAt: action.status === 'done' ? new Date().toISOString() : null }
+            : t,
+        ),
+      };
+  }
+}
+
+interface TaskStoreValue {
+  loaded: boolean;
+  tasks: Task[];
+  get: (id: string) => Task | undefined;
+  upsert: (task: Task) => void;
+  remove: (id: string) => void;
+  setStatus: (id: string, status: Task['status']) => void;
+  resetSample: () => void;
+}
+
+const STORAGE_KEY = 'focusday.tasks.v1';
+const Ctx = createContext<TaskStoreValue | null>(null);
+
+export function TaskStoreProvider({ children }: { children: React.ReactNode }) {
+  const [state, dispatch] = useReducer(reducer, { loaded: false, tasks: [] });
+  const skipFirstSave = useRef(true);
+
+  useEffect(() => {
+    AsyncStorage.getItem(STORAGE_KEY)
+      .then((raw) => {
+        const tasks = raw ? (JSON.parse(raw) as Task[]) : sampleTasks();
+        dispatch({ type: 'load', tasks });
+      })
+      .catch(() => dispatch({ type: 'load', tasks: sampleTasks() }));
+  }, []);
+
+  useEffect(() => {
+    if (!state.loaded) return;
+    if (skipFirstSave.current) {
+      skipFirstSave.current = false;
+      return;
+    }
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(state.tasks));
+  }, [state]);
+
+  const value = useMemo<TaskStoreValue>(
+    () => ({
+      loaded: state.loaded,
+      tasks: state.tasks,
+      get: (id) => state.tasks.find((t) => t.id === id),
+      upsert: (task) => dispatch({ type: 'upsert', task }),
+      remove: (id) => dispatch({ type: 'remove', id }),
+      setStatus: (id, status) => dispatch({ type: 'setStatus', id, status }),
+      resetSample: () => dispatch({ type: 'load', tasks: sampleTasks() }),
+    }),
+    [state],
+  );
+
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
+
+export function useTasks(): TaskStoreValue {
+  const v = useContext(Ctx);
+  if (!v) throw new Error('useTasks must be used inside TaskStoreProvider');
+  return v;
+}
+
+/** Sample day so the first launch is not empty. */
+export function sampleTasks(): Task[] {
+  const today = toDateKey(new Date());
+  const standup = createTask({
+    headline: 'Team stand-up',
+    category: 'work',
+    tags: ['meeting'],
+    flexible: false,
+    importance: 3,
+    durationMin: 15,
+    fixedStart: '09:30',
+    plannedDate: today,
+  });
+  const report = createTask({
+    headline: 'Write weekly report',
+    description: 'Summarise progress and blockers for the team.',
+    category: 'work',
+    project: 'Q1 planning',
+    tags: ['deep_work'],
+    importance: 3,
+    durationMin: 60,
+    plannedDate: today,
+    checklist: [
+      { id: 'c1', text: 'Collect numbers', done: false },
+      { id: 'c2', text: 'Draft summary', done: false },
+    ],
+  });
+  const review = createTask({
+    headline: 'Send report for review',
+    category: 'work',
+    project: 'Q1 planning',
+    durationMin: 5,
+    plannedDate: today,
+    cascadeFromId: report.id,
+  });
+  const lunch = createTask({
+    headline: 'Lunch with Sam',
+    category: 'social',
+    flexible: false,
+    durationMin: 60,
+    fixedStart: '12:30',
+    location: 'Corner café',
+    plannedDate: today,
+  });
+  const yoga = createTask({
+    headline: 'Evening yoga',
+    category: 'physical_health',
+    tags: ['yoga'],
+    durationMin: 60,
+    importance: 2,
+    plannedDate: today,
+    repeat: { kind: 'times_per', count: 3, per: 'week', availableDays: [1, 3, 5] },
+  });
+  const read = createTask({
+    headline: 'Read 20 pages',
+    category: 'personal_development',
+    tags: ['reading'],
+    durationMin: 15,
+    importance: 1,
+    plannedDate: today,
+  });
+  const meditate = createTask({
+    headline: 'Meditate',
+    category: 'mental_health',
+    tags: ['meditation'],
+    durationMin: 5,
+    importance: 2,
+    plannedDate: today,
+  });
+  return [standup, report, review, lunch, yoga, read, meditate];
+}
